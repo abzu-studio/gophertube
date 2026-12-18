@@ -38,6 +38,24 @@ A simple terminal YouTube client for searching and watching videos using [yt-dlp
 - [Star History](#star-history)
 - [Contributing](#contributing)
 
+## macOS playback (this fork)
+
+On macOS, Watch and Listen now open QuickTime Player and return to the menu.
+Use QuickTime's controls for playback and fullscreen. Compatible local file
+extensions open directly. Online playback asks yt-dlp for a single HTTPS
+H.264/AAC MP4 stream up to the chosen resolution, or AAC/M4A for audio.
+This avoids a local transcode, full download or persistent proxy. YouTube may
+only offer a lower resolution in a combined stream. The resolver ignores
+personal yt-dlp configuration; the signed stream URL is passed to macOS `open`.
+
+If resolution or launch fails, GopherTube tries mpv. QuickTime errors *after*
+launch (e.g. unsupported codecs inside MP4) aren't detectable. For separate
+high-resolution tracks, custom yt-dlp settings or mpv controls, run
+`GOPHERTUBE_PLAYER=mpv gophertube`.
+
+Build this branch on Apple Silicon with `GOARM64=v8.2 go build -trimpath -o gophertube .`.
+Use `./gophertube` rather than the upstream installer below.
+
 ## Overview
 
 GopherTube is a tui based youtube client. It scrapes and parses the youtube website to get the metadate and uses [mpv](https://mpv.io/) to play videos. The ui is built on [fzf](https://github.com/junegunn/fzf), with thumbnail previews drawn by [chafa](https://hpjansson.org/chafa/), and is keyboard driven.
@@ -125,7 +143,7 @@ nix run github:KrishnaSSH/GopherTube
 - Start the app: `gophertube`
 - Select between Search Youtube, Search Downloads, Settings, Quit. and press enter.
 - Use up down keys or j/k to move, Enter to play, Tab to load more, Esc to go back and ctrl-c to close
-- search something and mpv opens to play selected video.
+- search something and QuickTime (macOS) or mpv opens to play selected video.
 
 
 ---
