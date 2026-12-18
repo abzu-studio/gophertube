@@ -12,7 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
+
 	"time"
 
 	"github.com/krishnassh/gophertube/internal/types"
@@ -138,7 +138,7 @@ func extractVideosFromJSON(data []byte, limit int) ([]types.Video, error) {
 
 func SearchYouTube(query string, limit int, progress func(current, total int)) ([]types.Video, error) {
 	if progress != nil {
-		progress(0, 2+limit)
+		progress(0, 3)
 	}
 
 	// Single optimized request with best parameters
@@ -154,7 +154,7 @@ func SearchYouTube(query string, limit int, progress func(current, total int)) (
 	}
 
 	if progress != nil {
-		progress(1, 2+limit)
+		progress(1, 3)
 	}
 
 	// Extract videos with early termination
@@ -164,7 +164,7 @@ func SearchYouTube(query string, limit int, progress func(current, total int)) (
 	}
 
 	if progress != nil {
-		progress(2, 2+limit)
+		progress(2, 3)
 	}
 
 	// If we don't have enough videos, try one more strategy
@@ -200,35 +200,8 @@ func SearchYouTube(query string, limit int, progress func(current, total int)) (
 	}
 
 	if progress != nil {
-		progress(2, 2+limit)
+		progress(3, 3)
 	}
-
-	// Acquire before spawning so large searches also bound goroutine count.
-	slots := make(chan struct{}, 4)
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	done := 0
-
-	for i := 0; i < len(videos); i++ {
-		slots <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-slots }()
-			thumbPath := cacheThumbnailOptimized(videos[i].Thumbnail)
-			if thumbPath == "" && videos[i].Thumbnail != "" {
-				thumbPath = tryFallbackThumbnails(videos[i].Thumbnail)
-			}
-			videos[i].ThumbnailPath = thumbPath
-
-			mu.Lock()
-			done++
-			if progress != nil {
-				progress(2+done, 2+limit)
-			}
-			mu.Unlock()
-		})
-	}
-
-	wg.Wait()
 
 	return videos, nil
 }
@@ -257,13 +230,27 @@ func tryFallbackThumbnails(originalURL string) string {
 	return cacheThumbnailOptimized(u.String())
 }
 
+// PreviewThumbnail resolves only YouTube CDN URLs supplied by the highlighted row.
+func PreviewThumbnail(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || !strings.HasSuffix(u.Host, ".ytimg.com") {
+		return ""
+	}
+	if path := cacheThumbnailOptimized(raw); path != "" {
+		return path
+	}
+	return tryFallbackThumbnails(raw)
+}
+
 func cacheThumbnailOptimized(url string) string {
 	if url == "" {
 		return ""
 	}
 	hash := fmt.Sprintf("%x", md5.Sum([]byte(url)))
-	cacheDir := filepath.Join(os.TempDir(), "gophertube-thumbs")
-	os.MkdirAll(cacheDir, 0o755)
+	cacheDir := os.Getenv("GOPHERTUBE_PREVIEW_CACHE")
+	if !filepath.IsAbs(cacheDir) {
+		return ""
+	}
 	thumbPath := filepath.Join(cacheDir, hash+".jpg")
 
 	if _, err := os.Stat(thumbPath); err == nil {
@@ -272,7 +259,7 @@ func cacheThumbnailOptimized(url string) string {
 
 	// Share the transport; retry transient failures only.
 	for attempt := range 2 {
-		client := http.Client{Transport: httpClient.Transport, Timeout: time.Duration(2+attempt) * time.Second}
+		client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Transport: httpClient.Transport, Timeout: time.Duration(2+attempt) * time.Second}
 		req, err := http.NewRequest("GET", url, nil)
 		if err != nil {
 			continue

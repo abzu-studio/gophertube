@@ -33,7 +33,11 @@ func quickTimeFormat(quality string) string {
 	if quality == "Audio" {
 		format = "bestaudio[ext=m4a][acodec^=mp4a]"
 	} else if h, err := strconv.Atoi(strings.TrimSuffix(quality, "p")); err == nil && h > 0 {
-		format += "[height<=" + strconv.Itoa(h) + "]"
+		op := "="
+		if strings.EqualFold(os.Getenv("GOPHERTUBE_PLAYER"), "quicktime") {
+			op = "<="
+		}
+		format += "[height" + op + strconv.Itoa(h) + "]"
 	}
 	return format
 }

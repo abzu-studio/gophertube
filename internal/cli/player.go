@@ -73,6 +73,14 @@ func nowPlayingFor(label string, v types.Video) nowPlaying {
 	return nowPlaying{label, v.Title, v.Author, v.Duration, v.Published}
 }
 
+func mpvDefaults() []string {
+	args := []string{"--msg-level=all=error"}
+	if preferQuickTime() {
+		args = append(args, "--hwdec=videotoolbox")
+	}
+	return args
+}
+
 // playMpv shows the playback screen and runs mpv attached to the terminal, so
 // mpv's own keys (q, space, arrows) work. It returns once mpv exits.
 func playMpv(np nowPlaying, args ...string) error {
@@ -90,7 +98,7 @@ func playMpv(np nowPlaying, args ...string) error {
 	}
 	fmt.Println()
 
-	cmd := exec.Command("mpv", append([]string{"--msg-level=all=error"}, args...)...)
+	cmd := exec.Command("mpv", append(mpvDefaults(), args...)...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	var stderr bytes.Buffer
@@ -125,7 +133,12 @@ func tail(s string, n int) string {
 }
 
 func (a *app) watch(v types.Video) error {
-	if quickTimeStream(v.URL, a.quality()) {
+	if helper := nativePlayer(); helper != "" && a.quality() != "Audio" {
+		if playNative(helper, v, a.quality(), a.fullscreen()) {
+			return nil
+		}
+		fmt.Println("Native playback unavailable; trying mpv.")
+	} else if quickTimeStream(v.URL, a.quality()) {
 		return nil
 	}
 	var args []string
