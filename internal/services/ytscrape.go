@@ -27,7 +27,7 @@ var httpClient = &http.Client{
 	Transport: &http.Transport{
 		MaxIdleConns:        100,
 		MaxIdleConnsPerHost: 10,
-		IdleConnTimeout:     90 * time.Second,
+		IdleConnTimeout:     20 * time.Second,
 		DisableKeepAlives:   false,
 		DisableCompression:  false,
 	},
@@ -203,15 +203,16 @@ func SearchYouTube(query string, limit int, progress func(current, total int)) (
 		progress(2, 2+limit)
 	}
 
-	// Load all thumbnails concurrently for faster loading
+	// Acquire before spawning so large searches also bound goroutine count.
+	slots := make(chan struct{}, 4)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	done := 0
 
 	for i := 0; i < len(videos); i++ {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
 			thumbPath := cacheThumbnailOptimized(videos[i].Thumbnail)
 			if thumbPath == "" && videos[i].Thumbnail != "" {
 				thumbPath = tryFallbackThumbnails(videos[i].Thumbnail)
@@ -224,33 +225,36 @@ func SearchYouTube(query string, limit int, progress func(current, total int)) (
 				progress(2+done, 2+limit)
 			}
 			mu.Unlock()
-		}(i)
+		})
 	}
 
 	wg.Wait()
-	CleanupHTTPConnections()
 
 	return videos, nil
 }
 
-// Optimized fallback thumbnail function
+// Only change recognized YouTube thumbnail filenames, never the query string.
 func tryFallbackThumbnails(originalURL string) string {
-	fallbackURLs := []string{
-		strings.ReplaceAll(originalURL, "default", "hqdefault"),
-		strings.ReplaceAll(originalURL, "default", "mqdefault"),
-		strings.ReplaceAll(originalURL, "default", "sddefault"),
-		strings.ReplaceAll(originalURL, "default", "maxresdefault"),
+	u, err := url.Parse(originalURL)
+	if err != nil {
+		return ""
 	}
-
-	for _, fallbackURL := range fallbackURLs {
-		if fallbackURL != originalURL {
-			thumbPath := cacheThumbnailOptimized(fallbackURL)
-			if thumbPath != "" {
-				return thumbPath
-			}
-		}
+	start := strings.LastIndexByte(u.Path, '/') + 1
+	name, ext, ok := strings.Cut(u.Path[start:], ".")
+	if !ok {
+		return ""
 	}
-	return ""
+	switch name {
+	case "default", "hqdefault", "mqdefault", "sddefault", "maxresdefault":
+	default:
+		return ""
+	}
+	fallback := "mqdefault"
+	if name == fallback {
+		fallback = "default"
+	}
+	u.Path = u.Path[:start] + fallback + "." + ext
+	return cacheThumbnailOptimized(u.String())
 }
 
 func cacheThumbnailOptimized(url string) string {
@@ -266,19 +270,9 @@ func cacheThumbnailOptimized(url string) string {
 		return thumbPath
 	}
 
-	// Try multiple times with different timeouts
-	for attempt := 0; attempt < 3; attempt++ {
-		timeout := time.Duration(2+attempt) * time.Second
-		client := &http.Client{
-			Timeout: timeout,
-			Transport: &http.Transport{
-				MaxIdleConns:        10,
-				MaxIdleConnsPerHost: 5,
-				IdleConnTimeout:     30 * time.Second,
-				DisableCompression:  false,
-			},
-		}
-
+	// Share the transport; retry transient failures only.
+	for attempt := range 2 {
+		client := http.Client{Transport: httpClient.Transport, Timeout: time.Duration(2+attempt) * time.Second}
 		req, err := http.NewRequest("GET", url, nil)
 		if err != nil {
 			continue
@@ -286,7 +280,7 @@ func cacheThumbnailOptimized(url string) string {
 
 		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36")
 		req.Header.Set("Accept", "image/webp,image/apng,image/*,*/*;q=0.8")
-		req.Header.Set("Accept-Encoding", "gzip, deflate")
+
 		req.Header.Set("Connection", "keep-alive")
 		req.Header.Set("Cache-Control", "no-cache")
 		req.Header.Set("Referer", "https://www.youtube.com/")
@@ -295,27 +289,32 @@ func cacheThumbnailOptimized(url string) string {
 		if err != nil {
 			continue
 		}
-		defer resp.Body.Close()
-
-		if resp.StatusCode != 200 {
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			if resp.StatusCode >= 500 {
+				continue
+			}
+			return ""
+		}
+		const maxSize = 512 << 10
+		data, err := io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
+		resp.Body.Close()
+		if err != nil {
 			continue
 		}
-
-		data, err := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
-		if err != nil || len(data) == 0 || isHTML(data) {
-			continue
+		if len(data) == 0 || len(data) > maxSize || isHTML(data) {
+			return ""
 		}
-
-		tempPath := thumbPath + ".tmp"
-		if err := os.WriteFile(tempPath, data, 0o644); err != nil {
-			continue
+		tmp, err := os.CreateTemp(cacheDir, "thumb-*")
+		if err != nil {
+			return ""
 		}
-
-		if err := os.Rename(tempPath, thumbPath); err != nil {
-			os.Remove(tempPath)
-			continue
+		_, writeErr := tmp.Write(data)
+		closeErr := tmp.Close()
+		if writeErr != nil || closeErr != nil || os.Rename(tmp.Name(), thumbPath) != nil {
+			os.Remove(tmp.Name())
+			return ""
 		}
-
 		return thumbPath
 	}
 

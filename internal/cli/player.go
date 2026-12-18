@@ -125,6 +125,9 @@ func tail(s string, n int) string {
 }
 
 func (a *app) watch(v types.Video) error {
+	if quickTimeStream(v.URL, a.quality()) {
+		return nil
+	}
 	var args []string
 	if a.fullscreen() {
 		args = append(args, "--fs")
@@ -138,11 +141,17 @@ func (a *app) watch(v types.Video) error {
 }
 
 func (a *app) listen(v types.Video) error {
+	if quickTimeStream(v.URL, "Audio") {
+		return nil
+	}
 	return playMpv(nowPlayingFor("Playing audio", v),
 		"--no-video", "--ytdl-format=bestaudio[ext=m4a]/bestaudio", v.URL)
 }
 
 func (a *app) playFile(path string) error {
+	if quickTimeFile(path) {
+		return nil
+	}
 	args := []string{}
 	if a.fullscreen() {
 		args = append(args, "--fs")
