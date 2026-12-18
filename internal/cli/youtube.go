@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
@@ -29,7 +30,7 @@ func videoRows(videos []types.Video) string {
 			title = v.URL
 		}
 		fmt.Fprintf(&b, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", i,
-			cleanField(title), cleanField(v.ThumbnailPath), cleanField(v.Duration),
+			cleanField(title), cleanField(v.Thumbnail), cleanField(v.Duration),
 			cleanField(v.Author), cleanField(v.Views), cleanField(v.Published))
 	}
 	return b.String()
@@ -45,6 +46,16 @@ func rowIndex(row string, n int) (int, bool) {
 // pickVideo lists videos with a thumbnail preview. Tab loads more results, in
 // which case the extended list is returned along with the chosen index.
 func (a *app) pickVideo(query string, videos []types.Video, cursor int) ([]types.Video, int, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return videos, -1, err
+	}
+	// A private cache shared by fzf previews, removed when the picker exits.
+	cache, err := os.MkdirTemp("", "gophertube-preview-*")
+	if err == nil {
+		defer os.RemoveAll(cache)
+	}
+	env := []string{"GOPHERTUBE_BIN=" + exe, "GOPHERTUBE_PREVIEW_CACHE=" + cache}
 	filter := ""
 	for {
 		args := []string{
@@ -58,7 +69,7 @@ func (a *app) pickVideo(query string, videos []types.Video, cursor int) ([]types
 		if cursor > 0 && cursor < len(videos) {
 			args = append(args, startAt(cursor))
 		}
-		res, err := runFzf(fzfOpts{Input: videoRows(videos), Args: args, Expect: []string{"tab"}, PrintQuery: true})
+		res, err := runFzf(fzfOpts{Input: videoRows(videos), Env: env, Args: args, Expect: []string{"tab"}, PrintQuery: true})
 		if err != nil {
 			return videos, -1, err
 		}

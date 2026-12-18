@@ -40,18 +40,25 @@ A simple terminal YouTube client for searching and watching videos using [yt-dlp
 
 ## macOS playback (this fork)
 
-On macOS, Watch and Listen now open QuickTime Player and return to the menu.
-Use QuickTime's controls for playback and fullscreen. Compatible local file
-extensions open directly. Online playback asks yt-dlp for a single HTTPS
-H.264/AAC MP4 stream up to the chosen resolution, or AAC/M4A for audio.
-This avoids a local transcode, full download or persistent proxy. YouTube may
-only offer a lower resolution in a combined stream. The resolver ignores
-personal yt-dlp configuration; the signed stream URL is passed to macOS `open`.
+On macOS, Watch first tries QuickTime Player for a combined H.264/AAC MP4
+at the selected height. If unavailable, mpv can combine separate tracks up to
+that height using VideoToolbox when supported. This avoids silently choosing
+360p when 720p is available separately. The fallback may require a second
+yt-dlp lookup. Listen prefers AAC/M4A, and supported local file extensions
+open in QuickTime. QuickTime manages its own controls and fullscreen.
 
-If resolution or launch fails, GopherTube tries mpv. QuickTime errors *after*
-launch (e.g. unsupported codecs inside MP4) aren't detectable. For separate
-high-resolution tracks, custom yt-dlp settings or mpv controls, run
-`GOPHERTUBE_PLAYER=mpv gophertube`.
+- `GOPHERTUBE_PLAYER=quicktime gophertube` allows a lower-resolution combined
+  stream to keep playback in QuickTime. mpv remains the fallback.
+- `GOPHERTUBE_PLAYER=mpv gophertube` skips QuickTime and respects your own
+  mpv hardware decoding settings.
+
+The QuickTime resolver ignores personal yt-dlp configuration and passes the
+signed HTTPS URL to `open`. Failures after launch cannot trigger fallback.
+No local transcoding, full download or persistent server is needed.
+
+Search returns metadata without waiting for thumbnails. fzf fetches only the
+highlighted preview, reusing a private cache until the results picker closes.
+Each cached image is limited to 512 KiB. A failed preview leaves text intact.
 
 Build this branch on Apple Silicon with `GOARM64=v8.2 go build -trimpath -o gophertube .`.
 Use `./gophertube` rather than the upstream installer below.

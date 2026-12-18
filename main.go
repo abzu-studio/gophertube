@@ -3,11 +3,17 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/krishnassh/gophertube/internal/cli"
 	"os"
+
+	"github.com/krishnassh/gophertube/internal/cli"
+	"github.com/krishnassh/gophertube/internal/services"
 )
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "__thumbnail" {
+		fmt.Print(services.PreviewThumbnail(os.Args[2]))
+		return
+	}
 	if cli.RunSuggest(os.Args) {
 		return
 	}

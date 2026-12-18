@@ -10,7 +10,7 @@ import (
 )
 
 func TestThumbnailPool(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("GOPHERTUBE_PREVIEW_CACHE", t.TempDir())
 	var connections, requests atomic.Int32
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
@@ -38,7 +38,7 @@ func TestThumbnailPool(t *testing.T) {
 	}
 }
 func TestThumbnailFallback(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("GOPHERTUBE_PREVIEW_CACHE", t.TempDir())
 	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)

@@ -24,8 +24,11 @@ echo`
 // searchPreviewScript renders the thumbnail with chafa, then the metadata below.
 // Fields (tab-delimited rows): 1 idx, 2 title, 3 thumb, 4 duration,
 // 5 author, 6 views, 7 published. fzf shell-quotes every placeholder.
-const searchPreviewScript = `thumb="$1"
+const searchPreviewScript = `thumb=""
 h=$((FZF_PREVIEW_LINES - 5))
+if [ "$h" -gt 0 ] && [ -n "$1" ]; then
+  thumb=$("$GOPHERTUBE_BIN" __thumbnail "$1")
+fi
 ` + thumbnailScript + `
 printf '%s\n' "$2"
 printf '%s\n' "$3"
