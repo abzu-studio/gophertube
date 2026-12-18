@@ -40,19 +40,37 @@ A simple terminal YouTube client for searching and watching videos using [yt-dlp
 
 ## macOS playback (this fork)
 
-On macOS, Watch first tries QuickTime Player for a combined H.264/AAC MP4
-at the selected height. If unavailable, mpv can combine separate tracks up to
-that height using VideoToolbox when supported. This avoids silently choosing
-360p when 720p is available separately. The fallback may require a second
-yt-dlp lookup. Listen prefers AAC/M4A, and supported local file extensions
-open in QuickTime. QuickTime manages its own controls and fullscreen.
+Build the Go client and its companion **side by side** on Apple Silicon
+with the macOS command line tools (Swift 6) and Go:
+
+```sh
+mkdir -p build
+swiftc -swift-version 6 -O macos/Player.swift -o build/gophertube-player
+GOARM64=v8.2 go build -trimpath -o build/gophertube .
+./build/gophertube --quality 2160p
+```
+
+Watch opens an AVKit window. Move the mouse to show controls. Space toggles play,
+F toggles fullscreen and Q closes the player. The terminal waits for the window
+to close. `--quality` sets the ceiling, not a guarantee. For separate MP4 video
+(H.264 or AV1) and AAC audio, the client reads the first 64 KiB of each track
+and maps flat version-0 MP4 indexes to HLS byte ranges. A random loopback path
+serves only the three in-memory playlists until the player exits. AVPlayer
+loads the media directly via HTTPS, with no local transcode or full-file merge.
+Its preferred forward buffer is shorter when macOS Low Power Mode is enabled.
+
+This path targets on-demand video. Unsupported indexes, unavailable tracks or
+native player failures fall back to mpv with VideoToolbox on macOS. Fallback
+may repeat the yt-dlp lookup. Without the companion, Watch tries QuickTime at
+the requested height first. Listen and compatible downloads still use QuickTime.
 
 - `GOPHERTUBE_PLAYER=quicktime gophertube` allows a lower-resolution combined
   stream to keep playback in QuickTime. mpv remains the fallback.
 - `GOPHERTUBE_PLAYER=mpv gophertube` skips QuickTime and respects your own
   mpv hardware decoding settings.
 
-The QuickTime resolver ignores personal yt-dlp configuration and passes the
+The native and QuickTime resolvers ignore personal yt-dlp configuration.
+The standalone QuickTime path passes the
 signed HTTPS URL to `open`. Failures after launch cannot trigger fallback.
 No local transcoding, full download or persistent server is needed.
 
@@ -60,8 +78,16 @@ Search returns metadata without waiting for thumbnails. fzf fetches only the
 highlighted preview, reusing a private cache until the results picker closes.
 Each cached image is limited to 512 KiB. A failed preview leaves text intact.
 
-Build this branch on Apple Silicon with `GOARM64=v8.2 go build -trimpath -o gophertube .`.
-Use `./gophertube` rather than the upstream installer below.
+Use the two-file build above rather than the upstream installer below.
+To verify the player on a video with a known resolution and a duration over
+35 seconds, run the following from the repository. This opens a muted window,
+checks playback and the presence of an enabled audio track, seeks, then exits.
+
+```sh
+GOPHERTUBE_TEST_HELPER="$PWD/build/gophertube-player" \
+GOPHERTUBE_TEST_VIDEO='https://www.youtube.com/watch?v=aqz-KE-bpKQ' \
+GOPHERTUBE_TEST_QUALITY=2160p go test -count=1 -v -run TestLiveNative ./internal/cli
+```
 
 ## Overview
 
@@ -175,7 +201,7 @@ fullscreen = true                                 # default: true; set to false 
 | quality          | string | "720p"                                    | Preferred quality (`<height>p`) or `Audio` for audio-only. |
 | downloads_path   | string | "$HOME/Videos/GopherTube"                | Directory to save downloads.                 |
 | theme            | string | "Slate"                                   | Default application theme.                   |
-| fullscreen       | bool   | true                                      | Start mpv in fullscreen for video playback. Set to `false` for tiling WMs. |
+| fullscreen       | bool   | true                                      | Start the native player or mpv in fullscreen. Set to `false` for tiling WMs. |
 
 ---
 

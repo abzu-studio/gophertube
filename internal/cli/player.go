@@ -133,7 +133,12 @@ func tail(s string, n int) string {
 }
 
 func (a *app) watch(v types.Video) error {
-	if quickTimeStream(v.URL, a.quality()) {
+	if helper := nativePlayer(); helper != "" && a.quality() != "Audio" {
+		if playNative(helper, v, a.quality(), a.fullscreen()) {
+			return nil
+		}
+		fmt.Println("Native playback unavailable; trying mpv.")
+	} else if quickTimeStream(v.URL, a.quality()) {
 		return nil
 	}
 	var args []string
